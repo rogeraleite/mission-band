@@ -1,0 +1,6 @@
+{
+  "name": "mission-band",
+  "owner": { "name": "rogeraleite" },
+  "description": "Faixa da missão do chat acima do prompt.",
+  "plugins": [{ "name": "mission-band", "source": "./" }]
+}
