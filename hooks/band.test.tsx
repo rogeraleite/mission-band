@@ -30,6 +30,15 @@ const MISSION = {
 }
 
 test('a missão gravada pela ferramenta aparece na faixa, em todo surface', async ($, on) => {
+  const written: { path: string; text: string }[] = []
+  on('env.get', () => ({ value: '/home/r' }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('session.id', () => ({ value: 'abc-123' }) as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('fs.write', (_$, e) => {
+    written.push(e as unknown as { path: string; text: string })
+    return { value: undefined } as never
+  })
   on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.now', () => ({ value: 1 }) as never)
@@ -37,6 +46,11 @@ test('a missão gravada pela ferramenta aparece na faixa, em todo surface', asyn
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
   const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__mission-band__mission_update', ...MISSION } as never)
   expect(JSON.stringify(ran)).toContain('1/3')
+  expect(written[0]?.path).toBe('/home/r/.claude/mission-band/sessions/abc-123.json')
+  const card = JSON.parse(written[0]?.text ?? '{}')
+  expect(card.feature).toBe(MISSION.feature)
+  expect(card.cwd).toBe('/repo')
+  expect(card.stories.length).toBe(3)
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })

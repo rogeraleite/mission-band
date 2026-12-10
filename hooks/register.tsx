@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import type { Mission, Story, StoryStatus } from '../types'
 
@@ -18,6 +18,29 @@ const POLICY = [
   `Ao começar trabalho com várias etapas, chame mcp__mission-band__mission_update com feature, sprint, resumo curto e as stories.`,
   'Atualize-a sempre que uma story entrar, sair, começar, terminar ou travar, e no fim de cada entrega. Não chame em conversas sem trabalho de várias etapas.',
 ].join(' ')
+
+// Cartão público da missão, lido por outros plugins (ex.: my-merge-radar) para mostrar
+// todos os chats juntos: ~/.claude/mission-band/sessions/<sessionId>.json.
+export async function publish($: EngineInterface): Promise<void> {
+  const m = await read($, mission)
+  if (m === null) return
+  const home = await $.env.get('HOME')
+  if (!home) return
+  const sessionId = await $.session.id()
+  const card = {
+    schema: 1,
+    sessionId,
+    cwd: await $.session.root(),
+    feature: m.feature,
+    sprint: m.sprint,
+    summary: m.summary,
+    emblem: m.emblem,
+    stories: m.stories,
+    updatedAt: new Date(m.updatedAt).toISOString(),
+    staleTurns: await read($, staleTurns),
+  }
+  await $.fs.write(`${home}/.claude/mission-band/sessions/${sessionId}.json`, JSON.stringify(card, null, 2))
+}
 
 export function ago(ms: number): string {
   const min = Math.floor(Math.max(0, ms) / MINUTE)
@@ -121,6 +144,7 @@ export const register: Register = on => {
     try {
       await update($, mission, () => parsed)
       await update($, staleTurns, () => 0)
+      await publish($).catch(() => undefined)
     } catch (error) {
       return { deny: `não consegui gravar a missão: ${String(error)}` }
     }
@@ -145,6 +169,7 @@ export const register: Register = on => {
     if (worked) {
       worked = false
       await update($, staleTurns, n => n + 1).catch(() => undefined)
+      await publish($).catch(() => undefined)
     }
 
     return next(e)
