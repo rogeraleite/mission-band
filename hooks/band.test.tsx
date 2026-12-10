@@ -1,5 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
+import { ago } from './register'
+
 const BAND = {
   plugin: 'mission-band',
   component: 'AbovePrompt',
@@ -53,5 +55,45 @@ test('sem missão, a faixa fica vazia', async ($, on) => {
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   expect((await ui.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
+  await ui.unmount()
+})
+
+test('ago escreve o tempo desde a atualização', async () => {
+  expect(ago(10_000)).toBe('agora')
+  expect(ago(5 * 60_000)).toBe('há 5 min')
+  expect(ago(2 * 3_600_000)).toBe('há 2h')
+  expect(ago(3 * 86_400_000)).toBe('há 3d')
+})
+
+test('3 turnos de trabalho sem atualizar: lembrete ao modelo e aviso na faixa', async ($, on) => {
+  let clock = 1
+  const sent: string[][] = []
+  on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('clock.now', () => ({ value: clock }) as never)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('prompt.submit', (_$, e) => {
+    sent.push([...((e as unknown as { context?: string[] }).context ?? [])])
+    return { text: 'x' } as never
+  })
+
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__mission-band__mission_update', ...MISSION } as never)
+
+  for (let i = 0; i < 3; i++) {
+    await $.prompt.submit({ text: 'segue' } as never)
+    await $.tool.call({ tool: 'Bash', command: 'ls' } as never)
+    await ($ as unknown as { turn: { complete: (i: unknown) => Promise<unknown> } }).turn.complete({ reason: 'answer' })
+  }
+  await $.prompt.submit({ text: 'segue' } as never)
+
+  expect(sent.slice(0, 3).every(c => c.length === 0)).toBe(true)
+  expect(sent[3]?.join(' ')).toContain('3 turnos')
+
+  clock = 1 + 2 * 3_600_000
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect((await ui.find({ type: 'Text', text: /desatualizada/ }))?.text).toContain('há 2h')
   await ui.unmount()
 })

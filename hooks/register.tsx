@@ -5,6 +5,28 @@ import type { Mission, Story, StoryStatus } from '../types'
 
 const TOOL = 'mission_update'
 const mission = atom({ plugin: 'mission-band', key: 'mission' } as const, null, { shape: 'mission-2' })
+// Turnos de trabalho (com ferramentas) desde a última atualização da faixa.
+const staleTurns = atom({ plugin: 'mission-band', key: 'staleTurns' } as const, 0)
+// Só serve para redesenhar a faixa e manter o "há X min" em dia.
+const tick = atom({ plugin: 'mission-band', key: 'tick' } as const, 0)
+
+const STALE_AFTER = 3
+const MINUTE = 60_000
+
+const POLICY = [
+  'Faixa da missão (mission-band): este chat tem uma faixa acima do prompt que resume a missão para o usuário, que mantém muitos chats abertos.',
+  `Ao começar trabalho com várias etapas, chame mcp__mission-band__mission_update com feature, sprint, resumo curto e as stories.`,
+  'Atualize-a sempre que uma story entrar, sair, começar, terminar ou travar, e no fim de cada entrega. Não chame em conversas sem trabalho de várias etapas.',
+].join(' ')
+
+export function ago(ms: number): string {
+  const min = Math.floor(Math.max(0, ms) / MINUTE)
+  if (min < 1) return 'agora'
+  if (min < 60) return `há ${min} min`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `há ${h}h`
+  return `há ${Math.floor(h / 24)}d`
+}
 
 const STATUSES: readonly StoryStatus[] = ['todo', 'doing', 'done', 'blocked']
 const LABEL: Record<StoryStatus, string> = { todo: 'a fazer', doing: 'em andamento', done: 'feito', blocked: 'bloqueado' }
@@ -75,7 +97,12 @@ function parse(input: Record<string, unknown>, now: number): Mission | string {
 }
 
 export const register: Register = on => {
+  let worked = false
+
   on('session.start', async ($, e, next) => {
+    $.clock.every(MINUTE, async () => {
+      if ((await read($, mission)) !== null) await update($, tick, n => n + 1)
+    })
     await $.tool.register({
       name: TOOL,
       title: 'Missão do chat',
@@ -93,12 +120,48 @@ export const register: Register = on => {
     if (typeof parsed === 'string') return { deny: parsed }
     try {
       await update($, mission, () => parsed)
+      await update($, staleTurns, () => 0)
     } catch (error) {
       return { deny: `não consegui gravar a missão: ${String(error)}` }
     }
     const done = parsed.stories.filter(s => s.status === 'done').length
 
     return { result: `Faixa atualizada: ${done}/${parsed.stories.length} feitas.` }
+  })
+
+  on('prompt.compose', async ($, e, next) => {
+    const composed = await next(e)
+
+    return { sections: [...composed.sections, { id: 'mission-band:policy', text: POLICY, scope: 'session' as const }] }
+  })
+
+  on('tool.call', ($, e, next) => {
+    if (e.tool !== 'mcp__mission-band__mission_update') worked = true
+
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (worked) {
+      worked = false
+      await update($, staleTurns, n => n + 1).catch(() => undefined)
+    }
+
+    return next(e)
+  })
+
+  // Lembrete ao modelo, invisível para Roger: a cada 3 turnos de trabalho sem atualizar a faixa.
+  on('prompt.submit', async ($, e, next) => {
+    worked = false
+    const turns = await read($, staleTurns)
+    if (turns < STALE_AFTER || turns % STALE_AFTER !== 0) return next(e)
+    const m = await read($, mission)
+    const nudge =
+      m === null
+        ? `mission-band: houve ${turns} turnos de trabalho e a faixa da missão não foi aberta; se for trabalho de várias etapas, chame mission_update.`
+        : `mission-band: a faixa da missão está há ${turns} turnos de trabalho sem atualização; se alguma story mudou, chame mission_update.`
+
+    return next({ ...e, context: [...(e.context ?? []), nudge] })
   })
 
   // Linha 1: emblema, feature e sprint. Linha 2: progresso, quadradinhos e a story atual.
@@ -108,6 +171,9 @@ export const register: Register = on => {
     if (m === null || e.props.hasSurvey) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
+    await read($, tick)
+    const age = ago((await $.clock.now()) - m.updatedAt)
+    const isStale = (await read($, staleTurns)) >= STALE_AFTER
     const done = m.stories.filter(s => s.status === 'done').length
     const now = m.stories.find(s => s.status === 'blocked') ?? m.stories.find(s => s.status === 'doing')
 
@@ -115,7 +181,8 @@ export const register: Register = on => {
       <Box key="mission" flexDirection="column">
         <Text wrap="truncate-end">
           {m.emblem} <Text bold>{m.feature}</Text>
-          <Text dimColor> · {m.sprint}</Text>
+          <Text dimColor> · {m.sprint} · </Text>
+          {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
           {m.summary !== '' && <Text dimColor> — {m.summary}</Text>}
         </Text>
         <Box flexDirection="row">

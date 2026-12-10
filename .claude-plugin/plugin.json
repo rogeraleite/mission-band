@@ -1,6 +1,6 @@
 {
   "name": "mission-band",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Faixa da missão do chat acima do prompt: mascote, feature/sprint e quadradinhos de stories com detalhe no hover.",
   "types": "./types/index.d.ts",
   "author": {

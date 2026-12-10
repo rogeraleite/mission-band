@@ -11,6 +11,6 @@ export type Mission = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'mission-band': { mission: Shaped<Mission | null> }
+    'mission-band': { mission: Shaped<Mission | null>; staleTurns: number; tick: number }
   }
 }
