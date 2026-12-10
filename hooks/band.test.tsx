@@ -159,3 +159,19 @@ test('com fontes declaradas no projeto, ref e source são conferidos', async ($,
   expect(line).toContain('📄 docs/plan.md')
   await ui.unmount()
 })
+
+test('o botão Radar abre o painel do my-merge-radar', async ($, on) => {
+  const ran: string[] = []
+  on('clock.now', () => ({ value: 1 }) as never)
+  on('command.run', (_$, e) => {
+    ran.push((e as unknown as { command: string }).command)
+    return { text: 'ok' } as never
+  })
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__mission-band__mission_update', ...MISSION } as never)
+  for (const surface of ['terminal', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    await ui.press({ key: 'radar' } as never)
+    await ui.unmount()
+  }
+  expect(ran).toEqual(['my-merge-radar', 'my-merge-radar'])
+})

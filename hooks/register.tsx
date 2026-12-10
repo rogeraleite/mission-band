@@ -102,6 +102,15 @@ export async function publish($: EngineInterface): Promise<void> {
   await $.fs.write(`${home}/.claude/mission-band/sessions/${sessionId}.json`, JSON.stringify(card, null, 2))
 }
 
+// Abre o painel do my-merge-radar, quando instalado.
+async function openRadar($: EngineInterface): Promise<void> {
+  try {
+    await $.command.run({ command: 'my-merge-radar' })
+  } catch {
+    $.ui.toast('Radar indisponível: instale o plugin my-merge-radar.')
+  }
+}
+
 // O ID entra antes do nome, a menos que o nome já comece por ele.
 export function label(m: Mission): string {
   return m.ref !== '' && m.ref !== '—' && !m.feature.startsWith(m.ref) ? `${m.ref} ${m.feature}` : m.feature
@@ -282,7 +291,7 @@ export const register: Register = on => {
     const m = await read($, mission)
     if (m === null || e.props.hasSurvey) return next(e)
 
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     await read($, tick)
     const age = ago((await $.clock.now()) - m.updatedAt)
     const isStale = (await read($, staleTurns)) >= STALE_AFTER
@@ -291,12 +300,17 @@ export const register: Register = on => {
 
     return (
       <Box key="mission" flexDirection="column">
-        <Text wrap="truncate-end">
-          {m.emblem} <Text bold>{label(m)}</Text>
-          <Text dimColor> · {m.sprint} · </Text>
-          {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
-          {m.source !== '' && <Text dimColor> · 📄 {m.source.split('#')[0]}</Text>}
-        </Text>
+        <Box flexDirection="row">
+          <Box flexGrow={1} flexShrink={1}>
+            <Text wrap="truncate-end">
+              {m.emblem} <Text bold>{label(m)}</Text>
+              <Text dimColor> · {m.sprint} · </Text>
+              {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
+              {m.source !== '' && <Text dimColor> · 📄 {m.source.split('#')[0]}</Text>}
+            </Text>
+          </Box>
+          <Button key="radar" label="📡 Radar" onPress={() => openRadar($)} />
+        </Box>
         {m.summary !== '' && (
           <Text wrap="wrap" maxLines={3}>
             {m.summary}

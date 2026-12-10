@@ -13,3 +13,5 @@ Crie `.claude/mission-band.json` na raiz do projeto:
 ```
 
 Um item terminado em `/` vale pelos `.md` daquela pasta. Com fontes declaradas, a missão precisa de `ref` (um ID que exista em alguma fonte, ou `—`) e pode citar `source` (um arquivo das fontes, com âncora). O plugin recusa ID que não aparece nas fontes e arquivo fora delas. A faixa e o título do chat mostram o ID e o arquivo.
+
+O botão **📡 Radar** na faixa abre o painel do [my-merge-radar](https://github.com/rogeraleite/my-merge-radar), quando ele está instalado.
