@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Mission, Story, StoryStatus } from '../types'
 
 const TOOL = 'mission_update'
-const mission = atom({ plugin: 'mission-band', key: 'mission' } as const, null, { shape: 'mission-2' })
+const mission = atom({ plugin: 'mission-band', key: 'mission' } as const, null, { shape: 'mission-3' })
 // Turnos de trabalho (com ferramentas) desde a última atualização da faixa.
 const staleTurns = atom({ plugin: 'mission-band', key: 'staleTurns' } as const, 0)
 // Só serve para redesenhar a faixa e manter o "há X min" em dia.
@@ -19,6 +19,64 @@ const POLICY = [
   'Atualize-a sempre que uma story entrar, sair, começar, terminar ou travar, e no fim de cada entrega. Não chame em conversas sem trabalho de várias etapas.',
 ].join(' ')
 
+// Fontes do projeto (opcional): <raiz>/.claude/mission-band.json com { "sources": ["docs/plano.md", "docs/planos/"] }.
+// Com elas, a missão cita um ID (ref) e o arquivo de onde veio (source), e o plugin confere os dois.
+export type ProjectSources = { root: string; sources: string[] }
+
+export async function projectSources($: EngineInterface): Promise<ProjectSources | null> {
+  const root = await $.session.root()
+  let raw: string
+  try {
+    raw = await $.fs.read(`${root}/.claude/mission-band.json`)
+  } catch {
+    return null
+  }
+  try {
+    const data = JSON.parse(raw) as { sources?: unknown }
+    const sources = Array.isArray(data.sources)
+      ? data.sources.filter((x): x is string => typeof x === 'string' && x.trim() !== '' && !x.includes('..')).slice(0, 20)
+      : []
+    return sources.length > 0 ? { root, sources } : null
+  } catch {
+    return null
+  }
+}
+
+// Os arquivos .md das fontes: um arquivo, ou os .md de uma pasta (um nível).
+async function sourceFiles($: EngineInterface, p: ProjectSources): Promise<string[]> {
+  const files: string[] = []
+  for (const src of p.sources) {
+    const path = `${p.root}/${src.replace(/\/+$/, '')}`
+    if (src.endsWith('/')) {
+      const entries = await $.fs.list(path).catch(() => [])
+      for (const one of entries) if (one.kind === 'file' && one.name.endsWith('.md')) files.push(`${path}/${one.name}`)
+    } else {
+      files.push(path)
+    }
+  }
+  return files.slice(0, 400)
+}
+
+// Confere ref e source contra as fontes; devolve o motivo da recusa, ou null.
+export async function checkAgainstSources($: EngineInterface, p: ProjectSources, m: Mission): Promise<string | null> {
+  const list = p.sources.join(', ')
+  if (m.ref === '') return `este projeto liga a faixa às fontes (${list}): informe ref, o ID da missão nelas (ex.: V6-006), ou "—" se não houver.`
+  if (m.source !== '') {
+    const file = m.source.split('#')[0] ?? ''
+    if (file.includes('..') || !p.sources.some(src => (src.endsWith('/') ? file.startsWith(src) : file === src))) {
+      return `source "${m.source}" não está entre as fontes do projeto (${list}).`
+    }
+    const exists = await $.fs.read(`${p.root}/${file}`).then(() => true, () => false)
+    if (!exists) return `source "${file}" não existe no projeto.`
+  }
+  if (m.ref === '—') return null
+  for (const file of await sourceFiles($, p)) {
+    const body = await $.fs.read(file).catch(() => '')
+    if (body.includes(m.ref)) return null
+  }
+  return `ref "${m.ref}" não aparece em nenhuma fonte do projeto (${list}). Use um ID que exista nelas, ou "—".`
+}
+
 // Cartão público da missão, lido por outros plugins (ex.: my-merge-radar) para mostrar
 // todos os chats juntos: ~/.claude/mission-band/sessions/<sessionId>.json.
 export async function publish($: EngineInterface): Promise<void> {
@@ -32,6 +90,8 @@ export async function publish($: EngineInterface): Promise<void> {
     sessionId,
     cwd: await $.session.root(),
     feature: m.feature,
+    ref: m.ref,
+    source: m.source,
     sprint: m.sprint,
     summary: m.summary,
     emblem: m.emblem,
@@ -40,6 +100,11 @@ export async function publish($: EngineInterface): Promise<void> {
     staleTurns: await read($, staleTurns),
   }
   await $.fs.write(`${home}/.claude/mission-band/sessions/${sessionId}.json`, JSON.stringify(card, null, 2))
+}
+
+// O ID entra antes do nome, a menos que o nome já comece por ele.
+export function label(m: Mission): string {
+  return m.ref !== '' && m.ref !== '—' && !m.feature.startsWith(m.ref) ? `${m.ref} ${m.feature}` : m.feature
 }
 
 export function ago(ms: number): string {
@@ -70,6 +135,8 @@ const SCHEMA = {
   properties: {
     feature: { type: 'string', description: 'Nome curto da feature/missão, ex.: "V6-006 Cascata de configuração".' },
     sprint: { type: 'string', description: 'Sprint ou marco, ex.: "v6 · S2"; "—" se não houver.' },
+    ref: { type: 'string', description: 'ID da missão no plano/decisões do projeto (ex.: "V6-006"); "—" se não houver. Obrigatório quando o projeto declara fontes.' },
+    source: { type: 'string', description: 'Arquivo do projeto de onde a missão vem, com âncora opcional (ex.: "docs/delivery/v6-plan.md#configuração-da-nota-em-cascata").' },
     summary: { type: 'string', description: 'Uma ou duas frases (até ~240 caracteres) que deixem o contexto claro para quem volta ao chat: o problema, o que está sendo feito agora e o que falta.' },
     emblem: { type: 'string', description: 'Um emoji que simboliza a feature.' },
     stories: {
@@ -111,6 +178,8 @@ function parse(input: Record<string, unknown>, now: number): Mission | string {
 
   return {
     feature,
+    ref: text(input.ref, 40),
+    source: text(input.source, 200),
     sprint: text(input.sprint, 40, '—'),
     summary: text(input.summary, 300),
     emblem: text(input.emblem, 8, '🧭'),
@@ -141,6 +210,11 @@ export const register: Register = on => {
   on('tool.run', { tool: 'mcp__mission-band__mission_update' }, async ($, e) => {
     const parsed = parse(e as unknown as Record<string, unknown>, await $.clock.now())
     if (typeof parsed === 'string') return { deny: parsed }
+    const sources = await projectSources($).catch(() => null)
+    if (sources !== null) {
+      const refused = await checkAgainstSources($, sources, parsed)
+      if (refused !== null) return { deny: refused }
+    }
     try {
       await update($, mission, () => parsed)
       await update($, staleTurns, () => 0)
@@ -155,8 +229,13 @@ export const register: Register = on => {
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
+    const sources = await projectSources($).catch(() => null)
+    const text =
+      sources === null
+        ? POLICY
+        : `${POLICY} Neste projeto a missão vem destas fontes: ${sources.sources.join(', ')}. Tire delas feature, sprint, stories e o ID (ref), e informe source com o arquivo e a âncora; não invente ID nem sprint. Se o trabalho não estiver nelas, use ref "—".`
 
-    return { sections: [...composed.sections, { id: 'mission-band:policy', text: POLICY, scope: 'session' as const }] }
+    return { sections: [...composed.sections, { id: 'mission-band:policy', text, scope: 'session' as const }] }
   })
 
   on('tool.call', ($, e, next) => {
@@ -180,7 +259,7 @@ export const register: Register = on => {
     const answered = await next(e)
     const m = await read($, mission)
 
-    return m === null ? answered : { ...answered, sessionTitle: `${m.emblem} ${m.feature}` }
+    return m === null ? answered : { ...answered, sessionTitle: `${m.emblem} ${label(m)}` }
   })
 
   // Lembrete ao modelo, invisível para Roger: a cada 3 turnos de trabalho sem atualizar a faixa.
@@ -213,9 +292,10 @@ export const register: Register = on => {
     return (
       <Box key="mission" flexDirection="column">
         <Text wrap="truncate-end">
-          {m.emblem} <Text bold>{m.feature}</Text>
+          {m.emblem} <Text bold>{label(m)}</Text>
           <Text dimColor> · {m.sprint} · </Text>
           {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
+          {m.source !== '' && <Text dimColor> · 📄 {m.source.split('#')[0]}</Text>}
         </Text>
         {m.summary !== '' && (
           <Text wrap="wrap" maxLines={3}>

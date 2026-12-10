@@ -128,3 +128,34 @@ test('o título do chat vira emoji + feature depois que a missão abre', async (
   const after = await $.classic.UserPromptSubmit({ prompt: 'segue' } as never)
   expect((after as { sessionTitle?: string }).sessionTitle).toBe('🧾 V6-006 Cascata de configuração')
 })
+
+test('com fontes declaradas no projeto, ref e source são conferidos', async ($, on) => {
+  const files: Record<string, string> = {
+    '/repo/.claude/mission-band.json': JSON.stringify({ sources: ['docs/plan.md', 'docs/plans/'] }),
+    '/repo/docs/plan.md': '## Cascata\nPor decisão (V6-006), a cascata entra na v6.',
+    '/repo/docs/plans/a.md': 'Plano do painel V6-007.',
+  }
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('clock.now', () => ({ value: 1 }) as never)
+  on('fs.read', (_$, e) => {
+    const path = (e as unknown as { path: string }).path
+    if (path in files) return { value: files[path] } as never
+    throw new Error(`ENOENT ${path}`)
+  })
+  on('fs.list', () => ({ value: [{ name: 'a.md', kind: 'file', size: 1, mtimeMs: 0, isLink: false }] }) as never)
+  const run = (input: object) =>
+    ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__mission-band__mission_update', ...MISSION, ...input } as never)
+
+  expect(JSON.stringify(await run({}))).toContain('informe ref')
+  expect(JSON.stringify(await run({ ref: 'V6-999' }))).toContain('não aparece')
+  expect(JSON.stringify(await run({ ref: 'V6-006', source: 'docs/outro.md' }))).toContain('não está entre as fontes')
+  expect(JSON.stringify(await run({ ref: 'V6-007' }))).toContain('Faixa atualizada')
+  expect(JSON.stringify(await run({ ref: '—' }))).toContain('Faixa atualizada')
+  expect(JSON.stringify(await run({ ref: 'V6-006', source: 'docs/plan.md#cascata' }))).toContain('Faixa atualizada')
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  const line = (await ui.find({ type: 'Text', text: /V6-006/ }))?.text ?? ''
+  expect(line).toContain('V6-006 Cascata')
+  expect(line).toContain('📄 docs/plan.md')
+  await ui.unmount()
+})

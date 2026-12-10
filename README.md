@@ -3,3 +3,13 @@
 Faixa acima do prompt do Claude Code que mostra a missão de cada chat: emoji, feature, sprint, um resumo curto e uma linha de quadradinhos, um por story (□ a fazer, ◧ em andamento, ■ feito, ▨ bloqueado). Passar o mouse num quadradinho mostra a story embaixo. O Claude atualiza a faixa com a ferramenta `mission_update` quando um trabalho tem várias etapas ou quando uma story muda.
 
 Instalação local: `claude plugin marketplace add ~/Documents/mission-band` e `claude plugin install mission-band@mission-band`.
+
+## Ligar a faixa ao plano do projeto
+
+Crie `.claude/mission-band.json` na raiz do projeto:
+
+```json
+{ "sources": ["docs/delivery/v6-plan.md", "DECISIONS.md", "docs/superpowers/plans/"] }
+```
+
+Um item terminado em `/` vale pelos `.md` daquela pasta. Com fontes declaradas, a missão precisa de `ref` (um ID que exista em alguma fonte, ou `—`) e pode citar `source` (um arquivo das fontes, com âncora). O plugin recusa ID que não aparece nas fontes e arquivo fora delas. A faixa e o título do chat mostram o ID e o arquivo.
