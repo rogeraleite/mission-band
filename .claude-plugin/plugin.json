@@ -1,10 +1,12 @@
 {
   "name": "mission-band",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Faixa da missão do chat acima do prompt: mascote, feature/sprint e quadradinhos de stories com detalhe no hover.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "rogeraleite"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "homepage": "https://github.com/rogeraleite/mission-band",
+  "repository": "https://github.com/rogeraleite/mission-band"
 }

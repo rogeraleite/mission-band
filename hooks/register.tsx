@@ -271,7 +271,7 @@ export const register: Register = on => {
     return m === null ? answered : { ...answered, sessionTitle: `${m.emblem} ${label(m)}` }
   })
 
-  // Lembrete ao modelo, invisível para Roger: a cada 3 turnos de trabalho sem atualizar a faixa.
+  // Lembrete ao modelo, invisível para o usuário: a cada 3 turnos de trabalho sem atualizar a faixa.
   on('prompt.submit', async ($, e, next) => {
     worked = false
     const turns = await read($, staleTurns)
