@@ -9,13 +9,19 @@ const mission = atom({ plugin: 'mission-band', key: 'mission' } as const, null, 
 const staleTurns = atom({ plugin: 'mission-band', key: 'staleTurns' } as const, 0)
 // Só serve para redesenhar a faixa e manter o "há X min" em dia.
 const tick = atom({ plugin: 'mission-band', key: 'tick' } as const, 0)
+// Título escrito pelo usuário (✏️ na faixa ou /titulo); vence o sugerido pelo Claude.
+const userTitle = atom({ plugin: 'mission-band', key: 'userTitle' } as const, null as string | null)
+// A faixa está com o campo de título aberto.
+const editing = atom({ plugin: 'mission-band', key: 'editing' } as const, false)
+const COMMAND = 'titulo'
 
 const STALE_AFTER = 3
 const MINUTE = 60_000
 
 const POLICY = [
   'Faixa da missão (mission-band): este chat tem uma faixa acima do prompt que resume a missão para o usuário, que mantém muitos chats abertos.',
-  `Ao começar trabalho com várias etapas, chame mcp__mission-band__mission_update com feature, sprint, resumo curto e as stories.`,
+  `Ao começar trabalho com várias etapas, chame mcp__mission-band__mission_update com título, feature, sprint, resumo curto e as stories.`,
+  'O título e o resumo são para leigo: diga o que está sendo feito em português simples, sem hash de commit, nome de branch ou sigla sem explicação.',
   'Atualize-a sempre que uma story entrar, sair, começar, terminar ou travar, e no fim de cada entrega. Não chame em conversas sem trabalho de várias etapas.',
 ].join(' ')
 
@@ -89,6 +95,7 @@ export async function publish($: EngineInterface): Promise<void> {
     schema: 1,
     sessionId,
     cwd: await $.session.root(),
+    title: shownTitle(m, await read($, userTitle)),
     feature: m.feature,
     ref: m.ref,
     source: m.source,
@@ -116,6 +123,18 @@ export function label(m: Mission): string {
   return m.ref !== '' && m.ref !== '—' && !m.feature.startsWith(m.ref) ? `${m.ref} ${m.feature}` : m.feature
 }
 
+// O que a faixa e o título do chat mostram: o do usuário, senão o sugerido, senão a feature.
+export function shownTitle(m: Mission, mine: string | null): string {
+  return mine ?? (m.title !== undefined && m.title !== '' ? m.title : label(m))
+}
+
+async function setUserTitle($: EngineInterface, value: string): Promise<void> {
+  const clean = value.trim().slice(0, 80)
+  await update($, userTitle, () => (clean === '' ? null : clean))
+  await update($, editing, () => false)
+  await publish($).catch(() => undefined)
+}
+
 export function ago(ms: number): string {
   const min = Math.floor(Math.max(0, ms) / MINUTE)
   if (min < 1) return 'agora'
@@ -131,7 +150,8 @@ const GLYPH: Record<StoryStatus, string> = { todo: '□', doing: '◧', done: '�
 const COLOR: Record<StoryStatus, string> = { todo: 'inactive', doing: 'warning', done: 'success', blocked: 'error' }
 
 const DESCRIPTION = [
-  'Atualiza a faixa da missão deste chat (acima do prompt): feature, sprint, resumo, emblema e a lista de stories.',
+  'Atualiza a faixa da missão deste chat (acima do prompt): título, feature, sprint, resumo, emblema e a lista de stories.',
+  'Se o usuário escreveu o próprio título, a faixa mostra o dele; o seu fica guardado.',
   'Chame no início de um trabalho com várias etapas e sempre que uma story entrar, sair, começar, terminar ou travar.',
   'Envie sempre a lista completa de stories: a que não vier sai da faixa.',
   'Stories são entregas verificáveis; não marque done o que não foi verificado. Não invente sprint/ID: use o do plano ou "—".',
@@ -140,13 +160,22 @@ const DESCRIPTION = [
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['feature', 'sprint', 'summary', 'stories'],
+  required: ['title', 'feature', 'sprint', 'summary', 'stories'],
   properties: {
+    title: {
+      type: 'string',
+      description:
+        'O que este chat está fazendo, em 3 a 6 palavras e no gerúndio, como o usuário contaria a alguém: ex. "Editando configurações via XML", "Corrigindo o login no app". Sem ID, hash, branch ou sigla.',
+    },
     feature: { type: 'string', description: 'Nome curto da feature/missão, ex.: "V6-006 Cascata de configuração".' },
     sprint: { type: 'string', description: 'Sprint ou marco, ex.: "v6 · S2"; "—" se não houver.' },
     ref: { type: 'string', description: 'ID da missão no plano/decisões do projeto (ex.: "V6-006"); "—" se não houver. Obrigatório quando o projeto declara fontes.' },
     source: { type: 'string', description: 'Arquivo do projeto de onde a missão vem, com âncora opcional (ex.: "docs/delivery/v6-plan.md#configuração-da-nota-em-cascata").' },
-    summary: { type: 'string', description: 'Uma ou duas frases (até ~240 caracteres) que deixem o contexto claro para quem volta ao chat: o problema, o que está sendo feito agora e o que falta.' },
+    summary: {
+      type: 'string',
+      description:
+        'Uma ou duas frases (até ~240 caracteres), em português simples, para quem volta ao chat: o problema, o que está sendo feito agora e o que falta. Sem hash de commit, nome de branch ou sigla sem explicação.',
+    },
     emblem: { type: 'string', description: 'Um emoji que simboliza a feature.' },
     stories: {
       type: 'array',
@@ -185,7 +214,10 @@ function parse(input: Record<string, unknown>, now: number): Mission | string {
     stories.push(detail === '' ? { id, title, status } : { id, title, detail, status })
   }
 
+  const title = text(input.title, 80)
+
   return {
+    ...(title === '' ? {} : { title }),
     feature,
     ref: text(input.ref, 40),
     source: text(input.source, 200),
@@ -212,8 +244,20 @@ export const register: Register = on => {
       isDeferred: false,
       isConcurrencySafe: true,
     })
+    await $.command.register({
+      name: COMMAND,
+      description: 'Dá um título seu à faixa da missão; sem texto, volta ao sugerido pelo Claude',
+      argumentHint: '[título]',
+    })
 
     return next(e)
+  })
+
+  on('command.run', { command: COMMAND }, async ($, e) => {
+    await setUserTitle($, e.args)
+    const mine = await read($, userTitle)
+
+    return { text: mine === null ? 'Faixa de volta ao título sugerido pelo Claude.' : `Título da faixa: ${mine}` }
   })
 
   on('tool.run', { tool: 'mcp__mission-band__mission_update' }, async ($, e) => {
@@ -233,7 +277,10 @@ export const register: Register = on => {
     }
     const done = parsed.stories.filter(s => s.status === 'done').length
 
-    return { result: `Faixa atualizada: ${done}/${parsed.stories.length} feitas.` }
+    const mine = await read($, userTitle)
+    const note = mine === null ? '' : ` O usuário escolheu o título "${mine}"; a faixa mostra o dele.`
+
+    return { result: `Faixa atualizada: ${done}/${parsed.stories.length} feitas.${note}` }
   })
 
   on('prompt.compose', async ($, e, next) => {
@@ -263,12 +310,12 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Título do chat: emoji + feature, para a lista de conversas dizer do que se trata.
+  // Título do chat: emoji + título, para a lista de conversas dizer do que se trata.
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const answered = await next(e)
     const m = await read($, mission)
 
-    return m === null ? answered : { ...answered, sessionTitle: `${m.emblem} ${label(m)}` }
+    return m === null ? answered : { ...answered, sessionTitle: `${m.emblem} ${shownTitle(m, await read($, userTitle))}` }
   })
 
   // Lembrete ao modelo, invisível para o usuário: a cada 3 turnos de trabalho sem atualizar a faixa.
@@ -291,8 +338,13 @@ export const register: Register = on => {
     const m = await read($, mission)
     if (m === null || e.props.hasSurvey) return next(e)
 
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const { Box, Text, Button, Input } = $.ui.resolve(e)
     await read($, tick)
+    const mine = await read($, userTitle)
+    const title = shownTitle(m, mine)
+    const isEditing = await read($, editing)
+    // O nome técnico (ID + feature) fica ao lado, apagado, quando o título não o repete.
+    const technical = label(m) !== title ? label(m) : ''
     const age = ago((await $.clock.now()) - m.updatedAt)
     const isStale = (await read($, staleTurns)) >= STALE_AFTER
     const done = m.stories.filter(s => s.status === 'done').length
@@ -300,17 +352,36 @@ export const register: Register = on => {
 
     return (
       <Box key="mission" flexDirection="column">
-        <Box flexDirection="row">
-          <Box flexGrow={1} flexShrink={1}>
-            <Text wrap="truncate-end">
-              {m.emblem} <Text bold>{label(m)}</Text>
-              <Text dimColor> · {m.sprint} · </Text>
-              {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
-              {m.source !== '' && <Text dimColor> · 📄 {m.source.split('#')[0]}</Text>}
-            </Text>
+        {isEditing ? (
+          <Box flexDirection="row">
+            <Box flexGrow={1} flexShrink={1}>
+              <Input
+                key="title"
+                label={`${m.emblem} Título: `}
+                value={title}
+                placeholder={m.title ?? label(m)}
+                submitLabel="salvar (vazio volta ao sugerido)"
+                autoFocus
+                onSubmit={value => void setUserTitle($, value)}
+              />
+            </Box>
+            <Button key="cancel" label="cancelar" onPress={() => void update($, editing, () => false)} />
           </Box>
-          <Button key="radar" label="📡 Radar" onPress={() => openRadar($)} />
-        </Box>
+        ) : (
+          <Box flexDirection="row">
+            <Box flexGrow={1} flexShrink={1}>
+              <Text wrap="truncate-end">
+                {m.emblem} <Text bold>{title}</Text>
+                {technical !== '' && <Text dimColor> · {technical}</Text>}
+                <Text dimColor> · {m.sprint} · </Text>
+                {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
+                {m.source !== '' && <Text dimColor> · 📄 {m.source.split('#')[0]}</Text>}
+              </Text>
+            </Box>
+            <Button key="edit" label="✏️" onPress={() => void update($, editing, () => true)} />
+            <Button key="radar" label="📡 Radar" onPress={() => openRadar($)} />
+          </Box>
+        )}
         {m.summary !== '' && (
           <Text wrap="wrap" maxLines={3}>
             {m.summary}

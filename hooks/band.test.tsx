@@ -129,6 +129,43 @@ test('o título do chat vira emoji + feature depois que a missão abre', async (
   expect((after as { sessionTitle?: string }).sessionTitle).toBe('🧾 V6-006 Cascata de configuração')
 })
 
+test('o título sugerido aparece na faixa; o do usuário vence, pelo ✏️ ou por /titulo', async ($, on) => {
+  on('clock.now', () => ({ value: 1 }) as never)
+  on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
+  on('command.register', () => ({ value: undefined }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('classic.UserPromptSubmit', () => ({}) as never)
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({
+    tool: 'mcp__mission-band__mission_update',
+    ...MISSION,
+    title: 'Configurando a nota por cidade',
+  } as never)
+
+  let ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  const line = (await ui.find({ type: 'Text', text: /Configurando/ }))?.text ?? ''
+  expect(line).toContain('Configurando a nota por cidade')
+  expect(line).toContain('V6-006 Cascata')
+  await ui.press({ key: 'edit' } as never)
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  await ui.input({ key: 'title', text: 'Editando configurações via XML' })
+  await ui.unmount()
+  ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect((await ui.find({ type: 'Text', text: /XML/ }))?.text).toContain('Editando configurações via XML')
+  await ui.unmount()
+  const titled = await $.classic.UserPromptSubmit({ prompt: 'segue' } as never)
+  expect((titled as { sessionTitle?: string }).sessionTitle).toBe('🧾 Editando configurações via XML')
+
+  const cleared = await $.command.run({ command: 'titulo', args: '' } as never)
+  expect(JSON.stringify(cleared)).toContain('sugerido')
+  const term = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await term.find({ type: 'Text', text: /Configurando/ }))?.text).toContain('Configurando a nota por cidade')
+  await term.unmount()
+})
+
 test('com fontes declaradas no projeto, ref e source são conferidos', async ($, on) => {
   const files: Record<string, string> = {
     '/repo/.claude/mission-band.json': JSON.stringify({ sources: ['docs/plan.md', 'docs/plans/'] }),

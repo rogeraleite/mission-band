@@ -2,6 +2,10 @@
 
 Faixa acima do prompt do Claude Code que mostra a missão de cada chat: emoji, feature, sprint, um resumo curto e uma linha de quadradinhos, um por story (□ a fazer, ◧ em andamento, ■ feito, ▨ bloqueado). Passar o mouse num quadradinho mostra a story embaixo. O Claude atualiza a faixa com a ferramenta `mission_update` quando um trabalho tem várias etapas ou quando uma story muda.
 
+## Título
+
+A faixa abre com um título em português simples do que o chat está fazendo (ex.: "Editando configurações via XML"), sugerido pelo Claude. Para trocar, clique em ✏️ na faixa, ou digite `/titulo <seu título>`. Com o campo vazio, ou `/titulo` sem texto, volta o sugerido. O título também vira o nome do chat.
+
 ## Instalação
 
 Num terminal com Claude Code:
