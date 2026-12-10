@@ -10,10 +10,14 @@ A faixa abre com um título em português simples do que o chat está fazendo (e
 
 Num terminal com Claude Code:
 
+Pelo catálogo [roger-mods](https://github.com/rogeraleite/roger-mods), que também traz o [my-merge-radar](https://github.com/rogeraleite/my-merge-radar):
+
 ```
-claude plugin marketplace add rogeraleite/mission-band
-claude plugin install mission-band@mission-band
+claude plugin marketplace add rogeraleite/roger-mods
+claude plugin install mission-band@roger-mods
 ```
+
+Ou só este mod: `claude plugin marketplace add rogeraleite/mission-band` e `claude plugin install mission-band@mission-band`.
 
 Depois, reabra os chats (no VS Code, "Reload Window"). Para usar uma cópia local editável: `claude plugin marketplace add <pasta>`.
 
