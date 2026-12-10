@@ -70,7 +70,7 @@ const SCHEMA = {
   properties: {
     feature: { type: 'string', description: 'Nome curto da feature/missão, ex.: "V6-006 Cascata de configuração".' },
     sprint: { type: 'string', description: 'Sprint ou marco, ex.: "v6 · S2"; "—" se não houver.' },
-    summary: { type: 'string', description: 'Uma frase curta: o que está sendo construído e em que pé está.' },
+    summary: { type: 'string', description: 'Uma ou duas frases (até ~240 caracteres) que deixem o contexto claro para quem volta ao chat: o problema, o que está sendo feito agora e o que falta.' },
     emblem: { type: 'string', description: 'Um emoji que simboliza a feature.' },
     stories: {
       type: 'array',
@@ -112,7 +112,7 @@ function parse(input: Record<string, unknown>, now: number): Mission | string {
   return {
     feature,
     sprint: text(input.sprint, 40, '—'),
-    summary: text(input.summary, 200),
+    summary: text(input.summary, 300),
     emblem: text(input.emblem, 8, '🧭'),
     stories,
     updatedAt: now,
@@ -175,6 +175,14 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Título do chat: emoji + feature, para a lista de conversas dizer do que se trata.
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const answered = await next(e)
+    const m = await read($, mission)
+
+    return m === null ? answered : { ...answered, sessionTitle: `${m.emblem} ${m.feature}` }
+  })
+
   // Lembrete ao modelo, invisível para Roger: a cada 3 turnos de trabalho sem atualizar a faixa.
   on('prompt.submit', async ($, e, next) => {
     worked = false
@@ -189,8 +197,8 @@ export const register: Register = on => {
     return next({ ...e, context: [...(e.context ?? []), nudge] })
   })
 
-  // Linha 1: emblema, feature e sprint. Linha 2: progresso, quadradinhos e a story atual.
-  // Linha 3 só aparece com o mouse sobre um quadradinho, sem sobrepor nada.
+  // Linha 1: emblema, feature, sprint e idade. Linha 2: o resumo inteiro, quebrando em até 3 linhas.
+  // Linha 3: progresso, quadradinhos e a story atual. A story sob o mouse aparece embaixo.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const m = await read($, mission)
     if (m === null || e.props.hasSurvey) return next(e)
@@ -208,8 +216,12 @@ export const register: Register = on => {
           {m.emblem} <Text bold>{m.feature}</Text>
           <Text dimColor> · {m.sprint} · </Text>
           {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
-          {m.summary !== '' && <Text dimColor> — {m.summary}</Text>}
         </Text>
+        {m.summary !== '' && (
+          <Text wrap="wrap" maxLines={3}>
+            {m.summary}
+          </Text>
+        )}
         <Box flexDirection="row">
           <Text dimColor>
             {done}/{m.stories.length}
@@ -222,7 +234,7 @@ export const register: Register = on => {
           ))}
           {now && (
             <Box flexShrink={1}>
-              <Text wrap="truncate-end">
+              <Text wrap="wrap" maxLines={2}>
                 <Text dimColor> {now.status === 'blocked' ? 'travado:' : 'agora:'} </Text>
                 <Text color={COLOR[now.status]}>{now.title}</Text>
               </Text>
@@ -231,7 +243,7 @@ export const register: Register = on => {
         </Box>
         {m.stories.map(s => (
           <Box display="none" hover={{ scope: `mb-${s.id}`, display: 'flex' }}>
-            <Text wrap="truncate-end">
+            <Text wrap="wrap" maxLines={3}>
               <Text color={COLOR[s.status]}>
                 {s.id} · {LABEL[s.status]}
               </Text>

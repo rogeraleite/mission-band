@@ -57,6 +57,7 @@ test('a missão gravada pela ferramenta aparece na faixa, em todo surface', asyn
     expect((await ui.find({ type: 'Text', text: /V6-006/ }))?.text).toContain('V6-006')
     expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('1/3')
     expect((await ui.find({ type: 'Text', text: /só contador edita/ }))?.text).toContain('S2')
+    expect((await ui.find({ type: 'Text', text: /^Resolver configuração/ }))?.text).toBe(MISSION.summary)
     await ui.unmount()
   }
 })
@@ -110,4 +111,20 @@ test('3 turnos de trabalho sem atualizar: lembrete ao modelo e aviso na faixa', 
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   expect((await ui.find({ type: 'Text', text: /desatualizada/ }))?.text).toContain('há 2h')
   await ui.unmount()
+})
+
+test('o título do chat vira emoji + feature depois que a missão abre', async ($, on) => {
+  on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('clock.now', () => ({ value: 1 }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('classic.UserPromptSubmit', () => ({}) as never)
+
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
+  const before = await $.classic.UserPromptSubmit({ prompt: 'oi' } as never)
+  expect((before as { sessionTitle?: string }).sessionTitle).toBeUndefined()
+
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__mission-band__mission_update', ...MISSION } as never)
+  const after = await $.classic.UserPromptSubmit({ prompt: 'segue' } as never)
+  expect((after as { sessionTitle?: string }).sessionTitle).toBe('🧾 V6-006 Cascata de configuração')
 })
