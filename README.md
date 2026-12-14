@@ -6,6 +6,10 @@ Faixa acima do prompt do Claude Code que mostra a missão de cada chat: emoji, f
 
 A faixa abre com um título em português simples do que o chat está fazendo (ex.: "Editando configurações via XML"), sugerido pelo Claude. Para trocar, clique em ✏️ na faixa, ou digite `/titulo <seu título>`. Com o campo vazio, ou `/titulo` sem texto, volta o sugerido. O título também vira o nome do chat.
 
+## Emoji de identificação
+
+O nome de cada chat é sempre emoji + título (ex.: "🦊 Corrigindo o login"), e o emoji não se repete entre os chats abertos, em qualquer projeto. O emblema que o Claude manda na primeira `mission_update` vira o emoji do chat se estiver livre; se outro chat aberto já o usa, o chat ganha um emoji livre. Depois disso o emoji não muda enquanto o chat estiver aberto. Um chat sem missão também ganha um emoji na frente do nome que já tem. A escolha fica em `~/.claude/mission-band/emoji/<sessionId>.json`, que o [my-merge-radar](https://github.com/rogeraleite/my-merge-radar) lê para mostrar os chats pelo mesmo emoji.
+
 ## Instalação
 
 Num terminal com Claude Code:

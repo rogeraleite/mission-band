@@ -1,7 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Mission, Story, StoryStatus } from '../types'
+import type { Ident, Mission, Story, StoryStatus } from '../types'
+
+import { claimOf, openChats, resolve, stripEmoji } from './emoji'
 
 const TOOL = 'mission_update'
 const mission = atom({ plugin: 'mission-band', key: 'mission' } as const, null, { shape: 'mission-3' })
@@ -13,6 +15,8 @@ const tick = atom({ plugin: 'mission-band', key: 'tick' } as const, 0)
 const userTitle = atom({ plugin: 'mission-band', key: 'userTitle' } as const, null as string | null)
 // A faixa está com o campo de título aberto.
 const editing = atom({ plugin: 'mission-band', key: 'editing' } as const, false)
+// O emoji que identifica este chat entre os abertos, e desde quando (ver emoji.ts).
+const ident = atom({ plugin: 'mission-band', key: 'ident' } as const, null as Ident | null)
 const COMMAND = 'titulo'
 
 const STALE_AFTER = 3
@@ -107,6 +111,31 @@ export async function publish($: EngineInterface): Promise<void> {
     staleTurns: await read($, staleTurns),
   }
   await $.fs.write(`${home}/.claude/mission-band/sessions/${sessionId}.json`, JSON.stringify(card, null, 2))
+}
+
+// Escolhe o emoji deste chat sem repetir o de outro chat aberto. O que já tem fica com ele; o
+// primeiro pedido (`wanted`, o emblema do Claude) só vale se estiver livre. Grava a escolha em
+// ~/.claude/mission-band/emoji/<sessionId>.json, que o my-merge-radar também lê.
+export async function settleEmoji(
+  $: EngineInterface,
+  wanted: string,
+): Promise<{ emoji: string; ownName: string } | null> {
+  const home = await $.env.get('HOME')
+  if (!home) return null
+  const self = await $.session.id()
+  const now = await $.clock.now()
+  const chats = await openChats($, home)
+  const own = chats.find(c => c.sessionId === self)
+  const mine = await read($, ident)
+  const claims = chats.filter(c => c.sessionId !== self).map(claimOf)
+  claims.push(mine ? { id: self, emoji: mine.emoji, since: mine.since } : { id: self, emoji: wanted, since: now })
+  const emoji = resolve(claims).get(self) ?? wanted
+  if (mine === null || mine.emoji !== emoji) {
+    const next: Ident = { emoji, since: now }
+    await update($, ident, () => next)
+    await $.fs.write(`${home}/.claude/mission-band/emoji/${self}.json`, JSON.stringify({ sessionId: self, ...next }))
+  }
+  return { emoji, ownName: own?.name ?? '' }
 }
 
 // Abre o painel do my-merge-radar, quando instalado.
@@ -268,6 +297,10 @@ export const register: Register = on => {
       const refused = await checkAgainstSources($, sources, parsed)
       if (refused !== null) return { deny: refused }
     }
+    // O emblema vira o emoji de identificação do chat: o mesmo enquanto o chat estiver aberto.
+    const asked = parsed.emblem
+    const settled = await settleEmoji($, asked).catch(() => null)
+    if (settled !== null) parsed.emblem = settled.emoji
     try {
       await update($, mission, () => parsed)
       await update($, staleTurns, () => 0)
@@ -279,8 +312,12 @@ export const register: Register = on => {
 
     const mine = await read($, userTitle)
     const note = mine === null ? '' : ` O usuário escolheu o título "${mine}"; a faixa mostra o dele.`
+    const kept =
+      parsed.emblem === asked
+        ? ''
+        : ` O emoji deste chat é ${parsed.emblem} (identifica o chat entre os abertos e não muda; o emblema enviado não vale).`
 
-    return { result: `Faixa atualizada: ${done}/${parsed.stories.length} feitas.${note}` }
+    return { result: `Faixa atualizada: ${done}/${parsed.stories.length} feitas.${note}${kept}` }
   })
 
   on('prompt.compose', async ($, e, next) => {
@@ -310,12 +347,21 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Título do chat: emoji + título, para a lista de conversas dizer do que se trata.
+  // Título do chat: emoji + título, para a lista de conversas dizer do que se trata. O emoji é
+  // único entre os chats abertos; sem missão, ele vai na frente do nome que o chat já tem.
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const answered = await next(e)
     const m = await read($, mission)
+    const settled = await settleEmoji($, m?.emblem ?? '').catch(() => null)
+    if (m !== null && settled !== null && settled.emoji !== m.emblem) {
+      await update($, mission, x => (x === null ? x : { ...x, emblem: settled.emoji }))
+      await publish($).catch(() => undefined)
+    }
+    const emoji = settled?.emoji ?? m?.emblem ?? ''
+    if (m !== null) return { ...answered, sessionTitle: `${emoji} ${shownTitle(m, await read($, userTitle))}` }
+    const name = stripEmoji(settled?.ownName ?? '')
 
-    return m === null ? answered : { ...answered, sessionTitle: `${m.emblem} ${shownTitle(m, await read($, userTitle))}` }
+    return name === '' || emoji === '' ? answered : { ...answered, sessionTitle: `${emoji} ${name}` }
   })
 
   // Lembrete ao modelo, invisível para o usuário: a cada 3 turnos de trabalho sem atualizar a faixa.

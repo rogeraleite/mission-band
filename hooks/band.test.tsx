@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { POOL, leadingEmoji, norm, resolve, stripEmoji } from './emoji'
 import { ago } from './register'
 
 const BAND = {
@@ -211,4 +212,69 @@ test('o botão Radar abre o painel do my-merge-radar', async ($, on) => {
     await ui.unmount()
   }
   expect(ran).toEqual(['my-merge-radar', 'my-merge-radar'])
+})
+
+test('emoji de identificação: quem chegou antes fica, o outro ganha um livre', async () => {
+  const got = resolve([
+    { id: 'b', emoji: '📜', since: 20 },
+    { id: 'a', emoji: '📜', since: 10 },
+    { id: 'c', emoji: '', since: 5 },
+    { id: 'd', emoji: '⚡️', since: 30 },
+    { id: 'e', emoji: '⚡', since: 40 },
+  ])
+  expect(got.get('a')).toBe('📜')
+  expect(got.get('d')).toBe('⚡️')
+  const all = [...got.values()].map(norm)
+  expect(new Set(all).size).toBe(5)
+  expect(POOL).toContain(got.get('b'))
+  expect(POOL).toContain(got.get('c'))
+  expect(POOL).toContain(got.get('e'))
+  // A mesma resposta que o collect.py do my-merge-radar dá (chat_emojis): as duas regras andam juntas.
+  expect([got.get('b'), got.get('c'), got.get('e')].join(' ')).toBe('📦 🧲 🧪')
+})
+
+test('emoji que abre o título', async () => {
+  expect(leadingEmoji('📜 Construindo a tela')).toBe('📜')
+  expect(leadingEmoji('🏷️ Dando emojis')).toBe('🏷️')
+  expect(leadingEmoji('Emojis de identificação')).toBe('')
+  expect(leadingEmoji('— traço')).toBe('')
+  expect(stripEmoji('📜 Construindo a tela')).toBe('Construindo a tela')
+  expect(stripEmoji('Sem emoji')).toBe('Sem emoji')
+})
+
+test('mission_update não repete o emoji de outro chat aberto', async ($, on) => {
+  const written: { path: string; text: string }[] = []
+  const files: Record<string, string> = {
+    '/home/r/.claude/sessions/11.json': JSON.stringify({ pid: 11, sessionId: 'other', name: '🧾 Outro chat', nameSince: 5 }),
+    '/home/r/.claude/sessions/22.json': JSON.stringify({ pid: 22, sessionId: 'abc-123', name: 'Este chat', nameSince: 9 }),
+    '/home/r/.claude/sessions/33.json': JSON.stringify({ pid: 33, sessionId: 'dead', name: '🦊 Fechado', nameSince: 1 }),
+  }
+  on('env.get', () => ({ value: '/home/r' }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('session.id', () => ({ value: 'abc-123' }) as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('fs.list', () => ({ value: ['11.json', '22.json', '33.json', '11.abc.key'].map(name => ({ name, kind: 'file' })) }) as never)
+  on('fs.read', (_$, e) => {
+    const path = (e as unknown as { path: string }).path
+    if (files[path] === undefined) throw new Error('ENOENT')
+    return { value: files[path] } as never
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '11\n22\n', stderr: '' } }) as never)
+  on('fs.write', (_$, e) => {
+    written.push(e as unknown as { path: string; text: string })
+    return { value: undefined } as never
+  })
+  on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('clock.now', () => ({ value: 100 }) as never)
+
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
+  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__mission-band__mission_update', ...MISSION } as never)
+  const ident = written.find(w => w.path === '/home/r/.claude/mission-band/emoji/abc-123.json')
+  const chosen = JSON.parse(ident?.text ?? '{}').emoji
+  expect(chosen).not.toBe('🧾')
+  expect(POOL).toContain(chosen)
+  expect(JSON.stringify(ran)).toContain(chosen)
+  const card = JSON.parse(written.find(w => w.path.endsWith('/sessions/abc-123.json'))?.text ?? '{}')
+  expect(card.emblem).toBe(chosen)
 })

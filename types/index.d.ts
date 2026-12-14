@@ -13,8 +13,11 @@ export type Mission = {
   updatedAt: number
 }
 
+// O emoji que identifica o chat entre os abertos, e desde quando (ms).
+export type Ident = { emoji: string; since: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'mission-band': { mission: Shaped<Mission | null>; staleTurns: number; tick: number; userTitle: string | null; editing: boolean }
+    'mission-band': { mission: Shaped<Mission | null>; staleTurns: number; tick: number; userTitle: string | null; editing: boolean; ident: Ident | null }
   }
 }
