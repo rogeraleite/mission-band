@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Ident, Mission, Story, StoryStatus } from '../types'
 
+import { type Activity, describe, writeActivity } from './activity'
 import { claimOf, openChats, resolve, stripEmoji } from './emoji'
 
 const TOOL = 'mission_update'
@@ -22,6 +23,20 @@ const expanded = atom({ plugin: 'mission-band', key: 'expanded' } as const, fals
 // A story cujo quadrado foi clicado, para mostrar o que ele representa.
 const inspected = atom({ plugin: 'mission-band', key: 'inspected' } as const, null as string | null)
 const COMMAND = 'titulo'
+
+// O que o chat faz agora (ver activity.ts); some num reload, e o próximo evento grava de novo.
+let act: Activity = { state: 'idle', since: 0, doing: '', subagents: 0 }
+let turnStart = 0
+
+async function setAct($: EngineInterface, patch: Partial<Activity>): Promise<void> {
+  act = { ...act, ...patch }
+  await writeActivity($, act).catch(() => undefined)
+}
+
+// Depois de uma permissão ou pergunta respondida, volta a "trabalhando" desde o começo do turno.
+async function resume($: EngineInterface): Promise<void> {
+  if (act.state === 'permission' || act.state === 'question') await setAct($, { state: 'working', since: turnStart })
+}
 
 const STALE_AFTER = 3
 const MINUTE = 60_000
@@ -351,10 +366,56 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // O que o chat está fazendo, para o my-merge-radar: trabalhando (desde o começo do turno), esperando
+  // uma permissão ou uma resposta a uma pergunta (desde quando passou a esperar) ou parado.
+  on('classic.PreToolUse', async ($, e, next) => {
+    if (e.tool === 'mcp__mission-band__mission_update') return next(e)
+    const now = await $.clock.now()
+    const doing = describe(e.tool, e)
+    const inAgent = (e as { agentId?: string }).agentId !== undefined
+    if (e.tool === 'AskUserQuestion') await setAct($, { state: 'question', since: now, doing })
+    else await setAct($, { state: 'working', since: turnStart || now, doing: inAgent ? `subagente · ${doing}` : doing })
+    return next(e)
+  })
+  on('classic.PermissionRequest', async ($, e, next) => {
+    await setAct($, { state: 'permission', since: await $.clock.now(), doing: `quer ${describe(e.tool_name, e.tool_input)}` })
+    return next(e)
+  })
+  on('classic.PostToolUse', async ($, e, next) => {
+    await resume($)
+    return next(e)
+  })
+  on('classic.PostToolUseFailure', async ($, e, next) => {
+    await resume($)
+    return next(e)
+  })
+  on('classic.PermissionDenied', async ($, e, next) => {
+    await resume($)
+    return next(e)
+  })
+  on('classic.SubagentStart', async ($, e, next) => {
+    await setAct($, { subagents: act.subagents + 1 })
+    return next(e)
+  })
+  on('classic.SubagentStop', async ($, e, next) => {
+    await setAct($, { subagents: Math.max(0, act.subagents - 1) })
+    return next(e)
+  })
+  on('classic.Stop', async ($, e, next) => {
+    await setAct($, { state: 'idle', since: await $.clock.now(), doing: 'terminou e espera a sua mensagem', subagents: 0 })
+    return next(e)
+  })
+  on('classic.StopFailure', async ($, e, next) => {
+    await setAct($, { state: 'idle', since: await $.clock.now(), doing: 'parou com erro e espera você', subagents: 0 })
+    return next(e)
+  })
+
   // Título do chat: emoji + título, para a lista de conversas dizer do que se trata. O emoji é
   // único entre os chats abertos; sem missão, ele vai na frente do nome que o chat já tem.
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const answered = await next(e)
+    turnStart = await $.clock.now()
+    await setAct($, { state: 'working', since: turnStart, doing: 'lendo o seu pedido' })
     const m = await read($, mission)
     const settled = await settleEmoji($, m?.emblem ?? '').catch(() => null)
     if (m !== null && settled !== null && settled.emoji !== m.emblem) {

@@ -1,6 +1,6 @@
 # mission-band
 
-Faixa acima do prompt do Claude Code que mostra a missão de cada chat numa linha só: os quadradinhos, um por story (□ a fazer, ◧ em andamento, ■ feito, ▨ bloqueado), depois emoji, título e resumo cortados em …, e os botões ✏️ e 📡 Radar. Clicar (ou passar o mouse) num quadradinho mostra a story que ele representa; clicar no texto abre a faixa com o título técnico, a sprint, o arquivo de origem, o resumo inteiro e o que está sendo feito agora. O Claude atualiza a faixa com a ferramenta `mission_update` quando um trabalho tem várias etapas ou quando uma story muda.
+Faixa acima do prompt do Claude Code que mostra a missão de cada chat numa linha só: os quadradinhos, um por story (□ a fazer, ◧ em andamento, ■ feito, ▨ bloqueado), depois emoji, título e resumo cortados em …, e os botões ✏️ e 📡 Radar. Clicar (ou passar o mouse) num quadradinho mostra a story que ele representa; clicar no texto abre a faixa com o título técnico, a sprint, o arquivo de origem, o resumo inteiro e o que está sendo feito agora. A cada pedido, ferramenta, pedido de permissão, pergunta e parada, o chat grava o que está fazendo e desde quando em `~/.claude/mission-band/activity/<sessionId>.json`, que o my-merge-radar mostra para todos os chats abertos. O Claude atualiza a faixa com a ferramenta `mission_update` quando um trabalho tem várias etapas ou quando uma story muda.
 
 ## Título
 

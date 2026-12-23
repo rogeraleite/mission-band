@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { describe } from './activity'
 import { POOL, leadingEmoji, norm, resolve, stripEmoji } from './emoji'
 import { ago } from './register'
 
@@ -93,6 +94,42 @@ test('clicar num quadrado mostra a story que ele representa', async ($, on) => {
   expect(shown).toBeTruthy()
   await ui.press({ key: 'sqb-S3' } as never)
   await ui.unmount()
+})
+
+test('grava o que o chat está fazendo, quando espera o usuário e quando parou', async ($, on) => {
+  const written: Record<string, unknown>[] = []
+  let clock = 1_000
+  on('env.get', () => ({ value: '/home/r' }) as never)
+  on('session.id', () => ({ value: 'abc-123' }) as never)
+  on('clock.now', () => ({ value: clock }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('fs.write', (_$, e) => {
+    const w = e as unknown as { path: string; text: string }
+    if (w.path.includes('/activity/')) written.push({ path: w.path, ...JSON.parse(w.text) })
+    return { value: undefined } as never
+  })
+  on('fs.list', () => ({ value: [] }) as never)
+  on('tool.run', () => ({ result: 'ok' }) as never)
+  on('classic.UserPromptSubmit', () => ({}) as never)
+  on('classic.PermissionRequest', () => ({}) as never)
+  on('classic.Stop', () => ({}) as never)
+
+  await $.classic.UserPromptSubmit({ prompt: 'faz' } as never)
+  expect(written.at(-1)).toMatchObject({ path: '/home/r/.claude/mission-band/activity/abc-123.json', state: 'working', doing: 'lendo o seu pedido' })
+  clock = 61_000
+  await $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Roda os testes' } as never)
+  expect(written.some(w => w.state === 'working' && w.doing === 'Roda os testes' && w.since === new Date(1_000).toISOString())).toBe(true)
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'git push' } } as never)
+  expect(written.at(-1)).toMatchObject({ state: 'permission', doing: 'quer rodando git push', since: new Date(61_000).toISOString() })
+  clock = 90_000
+  await $.classic.Stop({ stop_hook_active: false } as never)
+  expect(written.at(-1)).toMatchObject({ state: 'idle', since: new Date(90_000).toISOString() })
+})
+
+test('descreve a ferramenta em português', () => {
+  expect(describe('Edit', { file_path: '/a/b/register.tsx' })).toBe('editando register.tsx')
+  expect(describe('AskUserQuestion', { questions: [{ question: 'Qual caminho?' }] })).toBe('Qual caminho?')
+  expect(describe('mcp__claude-artifacts__publish_files', {})).toBe('usando claude-artifacts · publish_files')
 })
 
 test('ago escreve o tempo desde a atualização', async () => {
