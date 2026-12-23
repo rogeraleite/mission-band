@@ -58,7 +58,12 @@ test('a missão gravada pela ferramenta aparece na faixa, em todo surface', asyn
     expect((await ui.find({ type: 'Text', text: /V6-006/ }))?.text).toContain('V6-006')
     expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('1/3')
     expect((await ui.find({ type: 'Text', text: /só contador edita/ }))?.text).toContain('S2')
+    // Fechada, uma linha só: título — resumo.
+    expect(await ui.find({ type: 'Text', text: /^Resolver configuração/ })).toBeFalsy()
+    await ui.press({ key: 'expand' } as never)
     expect((await ui.find({ type: 'Text', text: /^Resolver configuração/ }))?.text).toBe(MISSION.summary)
+    expect((await ui.find({ type: 'Text', text: /agora:/ }))?.text).toContain('Tela do contador')
+    await ui.press({ key: 'expand' } as never)
     await ui.unmount()
   }
 })
@@ -71,6 +76,22 @@ test('sem missão, a faixa fica vazia', async ($, on) => {
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   expect((await ui.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
+  await ui.unmount()
+})
+
+test('clicar num quadrado mostra a story que ele representa', async ($, on) => {
+  on('clock.now', () => ({ value: 1 }) as never)
+  on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__mission-band__mission_update', ...MISSION } as never)
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect((await ui.find({ key: 'sqb-S3' }))?.props.label).toBe('S3 · a fazer')
+  await ui.press({ key: 'sqb-S3' } as never)
+  const shown = await ui.find({ type: 'Text', text: /^S3 · a fazer — Snapshot na nota$/ })
+  expect(shown).toBeTruthy()
+  await ui.press({ key: 'sqb-S3' } as never)
   await ui.unmount()
 })
 
@@ -145,7 +166,8 @@ test('o título sugerido aparece na faixa; o do usuário vence, pelo ✏️ ou p
   } as never)
 
   let ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  const line = (await ui.find({ type: 'Text', text: /Configurando/ }))?.text ?? ''
+  await ui.press({ key: 'expand' } as never)
+  const line = (await ui.find({ type: 'Text', text: /Configurando.*V6-006/ }))?.text ?? ''
   expect(line).toContain('Configurando a nota por cidade')
   expect(line).toContain('V6-006 Cascata')
   await ui.press({ key: 'edit' } as never)
@@ -192,7 +214,8 @@ test('com fontes declaradas no projeto, ref e source são conferidos', async ($,
   expect(JSON.stringify(await run({ ref: 'V6-006', source: 'docs/plan.md#cascata' }))).toContain('Faixa atualizada')
 
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  const line = (await ui.find({ type: 'Text', text: /V6-006/ }))?.text ?? ''
+  await ui.press({ key: 'expand' } as never)
+  const line = (await ui.find({ type: 'Text', text: /V6-006.*📄/ }))?.text ?? ''
   expect(line).toContain('V6-006 Cascata')
   expect(line).toContain('📄 docs/plan.md')
   await ui.unmount()

@@ -17,6 +17,10 @@ const userTitle = atom({ plugin: 'mission-band', key: 'userTitle' } as const, nu
 const editing = atom({ plugin: 'mission-band', key: 'editing' } as const, false)
 // O emoji que identifica este chat entre os abertos, e desde quando (ver emoji.ts).
 const ident = atom({ plugin: 'mission-band', key: 'ident' } as const, null as Ident | null)
+// A faixa aberta: a linha única se desdobra em título técnico, resumo inteiro e "agora:".
+const expanded = atom({ plugin: 'mission-band', key: 'expanded' } as const, false)
+// A story cujo quadrado foi clicado, para mostrar o que ele representa.
+const inspected = atom({ plugin: 'mission-band', key: 'inspected' } as const, null as string | null)
 const COMMAND = 'titulo'
 
 const STALE_AFTER = 3
@@ -396,6 +400,24 @@ export const register: Register = on => {
     const done = m.stories.filter(s => s.status === 'done').length
     const now = m.stories.find(s => s.status === 'blocked') ?? m.stories.find(s => s.status === 'doing')
 
+    const isOpen = await read($, expanded)
+    const picked = await read($, inspected)
+    const shownStory = m.stories.find(s => s.id === picked)
+    const staleTag = isStale ? `⚠ desatualizada, ${age} · ` : ''
+
+    const storyLine = (s: Story) => (
+      <Text wrap="wrap" maxLines={3}>
+        <Text color={COLOR[s.status]}>
+          {s.id} · {LABEL[s.status]}
+        </Text>
+        <Text>
+          {' — '}
+          {s.title}
+          {s.detail ? `: ${s.detail}` : ''}
+        </Text>
+      </Text>
+    )
+
     return (
       <Box key="mission" flexDirection="column">
         {isEditing ? (
@@ -414,58 +436,61 @@ export const register: Register = on => {
             <Button key="cancel" label="cancelar" onPress={() => void update($, editing, () => false)} />
           </Box>
         ) : (
-          <Box flexDirection="row">
-            <Box flexGrow={1} flexShrink={1}>
-              <Text wrap="truncate-end">
-                {m.emblem} <Text bold>{title}</Text>
-                {technical !== '' && <Text dimColor> · {technical}</Text>}
-                <Text dimColor> · {m.sprint} · </Text>
-                {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
-                {m.source !== '' && <Text dimColor> · 📄 {m.source.split('#')[0]}</Text>}
-              </Text>
+          <Box flexDirection="row" alignItems="center">
+            <Text dimColor>
+              {done}/{m.stories.length}{' '}
+            </Text>
+            {m.stories.map(s => (
+              <Box key={`sq-${s.id}`} hover={{ scope: `mb-${s.id}` }}>
+                <Button
+                  key={`sqb-${s.id}`}
+                  plain
+                  label={`${s.id} · ${LABEL[s.status]}`}
+                  onPress={() => void update($, inspected, x => (x === s.id ? null : s.id))}
+                >
+                  <Text color={COLOR[s.status]}>{GLYPH[s.status]}</Text>
+                </Button>
+              </Box>
+            ))}
+            <Box flexGrow={1} flexShrink={1} paddingLeft={1}>
+              <Button key="expand" plain label={isOpen ? 'recolher a faixa' : 'abrir a faixa'} onPress={() => void update($, expanded, x => !x)}>
+                <Text wrap="truncate-end">
+                  {isStale && <Text color="warning">{staleTag}</Text>}
+                  {m.emblem} <Text bold>{title}</Text>
+                  {m.summary !== '' && <Text dimColor> — {m.summary}</Text>}
+                </Text>
+              </Button>
             </Box>
             <Button key="edit" label="✏️" onPress={() => void update($, editing, () => true)} />
             <Button key="radar" label="📡 Radar" onPress={() => openRadar($)} />
           </Box>
         )}
-        {m.summary !== '' && (
-          <Text wrap="wrap" maxLines={3}>
-            {m.summary}
-          </Text>
-        )}
-        <Box flexDirection="row">
-          <Text dimColor>
-            {done}/{m.stories.length}
-            {'  '}
-          </Text>
-          {m.stories.map(s => (
-            <Box key={`sq-${s.id}`} hover={{ scope: `mb-${s.id}` }} paddingRight={1}>
-              <Text color={COLOR[s.status]}>{GLYPH[s.status]}</Text>
-            </Box>
-          ))}
-          {now && (
-            <Box flexShrink={1}>
-              <Text wrap="wrap" maxLines={2}>
-                <Text dimColor> {now.status === 'blocked' ? 'travado:' : 'agora:'} </Text>
+        {shownStory && storyLine(shownStory)}
+        {isOpen && (
+          <Box flexDirection="column">
+            <Text wrap="wrap">
+              {m.emblem} <Text bold>{title}</Text>
+              {technical !== '' && <Text dimColor> · {technical}</Text>}
+              <Text dimColor> · {m.sprint} · </Text>
+              {isStale ? <Text color="warning">⚠ desatualizada, {age}</Text> : <Text dimColor>{age}</Text>}
+              {m.source !== '' && <Text dimColor> · 📄 {m.source.split('#')[0]}</Text>}
+            </Text>
+            {m.summary !== '' && <Text wrap="wrap">{m.summary}</Text>}
+            {now && (
+              <Text wrap="wrap">
+                <Text dimColor>{now.status === 'blocked' ? 'travado: ' : 'agora: '}</Text>
                 <Text color={COLOR[now.status]}>{now.title}</Text>
               </Text>
-            </Box>
-          )}
-        </Box>
-        {m.stories.map(s => (
-          <Box display="none" hover={{ scope: `mb-${s.id}`, display: 'flex' }}>
-            <Text wrap="wrap" maxLines={3}>
-              <Text color={COLOR[s.status]}>
-                {s.id} · {LABEL[s.status]}
-              </Text>
-              <Text>
-                {' — '}
-                {s.title}
-                {s.detail ? `: ${s.detail}` : ''}
-              </Text>
-            </Text>
+            )}
           </Box>
-        ))}
+        )}
+        {m.stories
+          .filter(s => s.id !== picked)
+          .map(s => (
+            <Box key={`hv-${s.id}`} display="none" hover={{ scope: `mb-${s.id}`, display: 'flex' }}>
+              {storyLine(s)}
+            </Box>
+          ))}
       </Box>
     )
   })
