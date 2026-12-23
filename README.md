@@ -1,5 +1,7 @@
 # mission-band
 
+> **Arquivado.** Desde 2026-12-23 a faixa da missão faz parte do [my-merge-radar](https://github.com/rogeraleite/my-merge-radar) (versão 0.14.0 em diante). Instale o my-merge-radar e desinstale este: `claude plugin uninstall mission-band@roger-mods`.
+
 Faixa acima do prompt do Claude Code que mostra a missão de cada chat numa linha só: os quadradinhos, um por story (□ a fazer, ◧ em andamento, ■ feito, ▨ bloqueado), depois emoji, título e resumo cortados em …, e os botões ✏️ e 📡 Radar. Clicar (ou passar o mouse) num quadradinho mostra a story que ele representa; clicar no texto abre a faixa com o título técnico, a sprint, o arquivo de origem, o resumo inteiro e o que está sendo feito agora. A cada pedido, ferramenta, pedido de permissão, pergunta e parada, o chat grava o que está fazendo e desde quando em `~/.claude/mission-band/activity/<sessionId>.json`, que o my-merge-radar mostra para todos os chats abertos. O Claude atualiza a faixa com a ferramenta `mission_update` quando um trabalho tem várias etapas ou quando uma story muda.
 
 ## Título
